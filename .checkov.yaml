@@ -1,0 +1,28 @@
+# Every skip is a conscious decision with a reason. Checkov evaluates code
+# statically, so settings that differ per environment through variables
+# (prod = private, purge protection on, Standard SKU) show up as failures even
+# though prod.tfvars sets them correctly. Those guardrails are enforced by
+# variable validation in live/variables.tf and covered by `terraform test`.
+compact: true
+quiet: true
+framework:
+  - terraform
+skip-check:
+  # --- environment-dependent, enforced by validation for prod
+  - CKV_AZURE_115   # private cluster: required for prod via validation
+  - CKV_AZURE_6     # authorized IP ranges: irrelevant for private prod cluster; dev uses Entra ID auth
+  - CKV_AZURE_170   # paid SKU: prod uses Standard, dev intentionally Free
+  - CKV_AZURE_42    # Key Vault recoverable: soft delete is always on; purge protection prod-only
+  - CKV_AZURE_110   # purge protection: required for prod via validation
+  - CKV_AZURE_189   # Key Vault public access: disabled in prod with private endpoints
+  - CKV_AZURE_139   # ACR public access: disabled in prod with private endpoints
+  - CKV_AZURE_233   # ACR zone redundancy: enabled when zones > 1 (prod)
+  # --- accepted trade-offs, documented in README
+  - CKV_AZURE_117   # customer-managed disk keys: platform-managed keys accepted, CMK adds key-rotation burden
+  - CKV_AZURE_226   # ephemeral OS disks: needs VM sizes with local disk (Dds_v5); kept configurable later
+  - CKV_AZURE_165   # ACR geo-replication: single-region deployment
+  - CKV_AZURE_237   # dedicated data endpoints: only relevant with strict firewall egress rules
+  - CKV_AZURE_163   # image scanning: done in CI (Trivy) and by Defender for Containers at subscription level
+  - CKV_AZURE_166   # quarantine: replaced by "scan before push" in CI
+  - CKV_AZURE_164   # Docker Content Trust: deprecated; images are signed with cosign and verified by Kyverno
+  - CKV2_AZURE_31   # NSG on AKS subnet: AKS manages its own NSG in the node resource group
