@@ -15,6 +15,22 @@ mock_provider "azurerm" {
 }
 mock_provider "random" {}
 
+# Computed blocks such as kubelet_identity are empty in a mocked plan, so the
+# AcrPull role assignment could not index them. Override them during plan.
+override_resource {
+  target          = module.aks.azurerm_kubernetes_cluster.this
+  override_during = plan
+  values = {
+    id              = "/subscriptions/00000000-0000-0000-0000-000000000004/resourceGroups/rg-shop-dev/providers/Microsoft.ContainerService/managedClusters/aks-shop-dev"
+    oidc_issuer_url = "https://example.invalid/oidc/"
+    kubelet_identity = [{
+      client_id                 = "00000000-0000-0000-0000-000000000005"
+      object_id                 = "00000000-0000-0000-0000-000000000006"
+      user_assigned_identity_id = "/subscriptions/00000000-0000-0000-0000-000000000004/resourceGroups/rg-shop-dev/providers/Microsoft.ManagedIdentity/userAssignedIdentities/aks-shop-dev-agentpool"
+    }]
+  }
+}
+
 variables {
   environment   = "dev"
   address_space = "10.10.0.0/16"
