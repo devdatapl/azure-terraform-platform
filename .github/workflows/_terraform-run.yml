@@ -1,0 +1,91 @@
+# Reusable workflow: init + plan (+ apply) for one environment.
+# Called by terraform.yml so plan and apply use exactly the same steps.
+name: _terraform-run
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      mode:
+        description: plan | apply
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write        # OIDC token for azure/login, no client secret
+  pull-requests: write   # plan comment
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # Every run uses a GitHub environment: "<env>-plan" (no protection) or
+    # "<env>" (prod has required reviewers). The Entra federated credential is
+    # bound to the environment name in the OIDC subject, so only an approved
+    # apply run can obtain the write identity; plans can only obtain the reader.
+    environment: ${{ inputs.mode == 'apply' && inputs.environment || format('{0}-plan', inputs.environment) }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      ARM_USE_OIDC: "true"
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # Separate identities: read-only planner for PRs, contributor for apply.
+      ARM_CLIENT_ID: ${{ inputs.mode == 'apply' && vars.AZURE_APPLY_CLIENT_ID || vars.AZURE_PLAN_CLIENT_ID }}
+    defaults:
+      run:
+        working-directory: live
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform init -input=false -backend-config="backend/${{ inputs.environment }}.hcl"
+
+      - name: Plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -input=false -lock-timeout=5m \
+            -var-file="env/${{ inputs.environment }}.tfvars" \
+            -detailed-exitcode -out=tfplan
+          code=$?
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          # 0 = no changes, 2 = changes, anything else = error
+          if [ "$code" -eq 1 ]; then exit 1; fi
+          terraform show -no-color tfplan > plan.txt
+
+      - name: Comment plan on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = `<!-- tf-plan-${process.env.ENVIRONMENT} -->`;
+            let plan = fs.readFileSync('live/plan.txt', 'utf8');
+            const max = 60000;
+            if (plan.length > max) plan = plan.slice(0, max) + '\n... truncated, see job log';
+            const status = process.env.EXITCODE === '2' ? 'changes' : 'no changes';
+            const body = `${marker}\n### Terraform plan: \`${process.env.ENVIRONMENT}\` (${status})\n` +
+                         `<details><summary>Show plan</summary>\n\n\`\`\`hcl\n${plan}\n\`\`\`\n</details>`;
+            const { data: comments } = await github.rest.issues.listComments({
+              ...context.repo, issue_number: context.issue.number });
+            const existing = comments.find(c => c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }
+
+      - name: Apply
+        if: inputs.mode == 'apply' && steps.plan.outputs.exitcode == '2'
+        run: terraform apply -input=false -lock-timeout=5m tfplan

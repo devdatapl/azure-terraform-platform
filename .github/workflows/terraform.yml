@@ -1,0 +1,89 @@
+name: terraform
+
+on:
+  pull_request:
+    paths: ["live/**", "modules/**", ".github/workflows/*terraform*.yml", ".checkov.yaml", ".tflint.hcl"]
+  push:
+    branches: [main]
+    paths: ["live/**", "modules/**", ".github/workflows/*terraform*.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never run two applies against the same state at once.
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.17.2"
+
+      - name: Format
+        run: terraform fmt -check -recursive
+
+      - name: Validate
+        run: |
+          terraform -chdir=live init -backend=false -input=false
+          terraform -chdir=live validate
+
+      - name: Unit tests (mocked providers)
+        run: terraform -chdir=live test
+
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
+      - name: TFLint
+        run: |
+          tflint --init
+          tflint --recursive --format compact
+
+      - name: Checkov
+        uses: bridgecrewio/checkov-action@d4770c1ac4a966d8c3305b79c348c26232123aa1 # v12.3146.0
+        with:
+          directory: .
+          config_file: .checkov.yaml
+
+  plan:
+    if: github.event_name == 'pull_request'
+    needs: static
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prod]
+    uses: ./.github/workflows/_terraform-run.yml
+    with:
+      environment: ${{ matrix.environment }}
+      mode: plan
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+
+  apply-dev:
+    if: github.event_name != 'pull_request'
+    needs: static
+    uses: ./.github/workflows/_terraform-run.yml
+    with:
+      environment: dev
+      mode: apply
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+
+  apply-prod:
+    needs: apply-dev  # prod only after dev applied cleanly, then waits for approval
+    uses: ./.github/workflows/_terraform-run.yml
+    with:
+      environment: prod
+      mode: apply
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write

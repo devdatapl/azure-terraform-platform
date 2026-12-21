@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: terraform
+    directories:
+      - "/live"
+      - "/modules/aks"
+      - "/modules/network"
+      - "/modules/registry"
+      - "/modules/keyvault"
+    schedule:
+      interval: weekly
