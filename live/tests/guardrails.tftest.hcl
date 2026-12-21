@@ -1,7 +1,18 @@
 # Offline tests: mocked providers, no Azure credentials, no cost.
 # Run with: terraform -chdir=live init -backend=false && terraform -chdir=live test
 
-mock_provider "azurerm" {}
+# Mocked values must still pass the provider's own validation (UUID format),
+# otherwise random mock strings fail before any assertion runs.
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      tenant_id       = "00000000-0000-0000-0000-000000000001"
+      object_id       = "00000000-0000-0000-0000-000000000002"
+      client_id       = "00000000-0000-0000-0000-000000000003"
+      subscription_id = "00000000-0000-0000-0000-000000000004"
+    }
+  }
+}
 mock_provider "random" {}
 
 variables {

@@ -7,7 +7,7 @@ resource "azurerm_key_vault" "this" {
 
   # Azure RBAC instead of access policies: permissions are managed like any
   # other role assignment, auditable in one place and scoped per secret if needed.
-  enable_rbac_authorization = true
+  rbac_authorization_enabled = true
 
   purge_protection_enabled      = var.purge_protection_enabled
   soft_delete_retention_days    = var.soft_delete_retention_days
