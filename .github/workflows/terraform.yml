@@ -49,8 +49,10 @@ jobs:
           directory: .
           config_file: .checkov.yaml
 
+  # Plan and apply need an Azure subscription. Until the repository variables
+  # from workload-identity-zero-secrets are set, only the static checks run.
   plan:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.AZURE_SUBSCRIPTION_ID != ''
     needs: static
     strategy:
       fail-fast: false
@@ -66,7 +68,7 @@ jobs:
       pull-requests: write
 
   apply-dev:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && vars.AZURE_SUBSCRIPTION_ID != ''
     needs: static
     uses: ./.github/workflows/_terraform-run.yml
     with:
