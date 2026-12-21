@@ -16,6 +16,22 @@ resource "azurerm_user_assigned_identity" "control_plane" {
   tags                = var.tags
 }
 
+# Kubelet identity created up front: AcrPull can be granted before the cluster
+# exists, and the grant survives a cluster re-creation. AKS needs "Managed
+# Identity Operator" on it to attach it to the nodes.
+resource "azurerm_user_assigned_identity" "kubelet" {
+  name                = "id-aks-${var.name}-kubelet"
+  location            = var.location
+  resource_group_name = var.resource_group_name
+  tags                = var.tags
+}
+
+resource "azurerm_role_assignment" "control_plane_kubelet_operator" {
+  scope                = azurerm_user_assigned_identity.kubelet.id
+  role_definition_name = "Managed Identity Operator"
+  principal_id         = azurerm_user_assigned_identity.control_plane.principal_id
+}
+
 resource "azurerm_role_assignment" "subnet_network_contributor" {
   scope                = var.subnet_id
   role_definition_name = "Network Contributor"
@@ -55,6 +71,12 @@ resource "azurerm_kubernetes_cluster" "this" {
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.control_plane.id]
+  }
+
+  kubelet_identity {
+    client_id                 = azurerm_user_assigned_identity.kubelet.client_id
+    object_id                 = azurerm_user_assigned_identity.kubelet.principal_id
+    user_assigned_identity_id = azurerm_user_assigned_identity.kubelet.id
   }
 
   default_node_pool {
@@ -100,7 +122,10 @@ resource "azurerm_kubernetes_cluster" "this" {
     ignore_changes = [default_node_pool[0].node_count]
   }
 
-  depends_on = [azurerm_role_assignment.subnet_network_contributor]
+  depends_on = [
+    azurerm_role_assignment.subnet_network_contributor,
+    azurerm_role_assignment.control_plane_kubelet_operator,
+  ]
 }
 
 resource "azurerm_kubernetes_cluster_node_pool" "user" {
@@ -129,7 +154,7 @@ resource "azurerm_kubernetes_cluster_node_pool" "user" {
 resource "azurerm_role_assignment" "kubelet_acr_pull" {
   scope                            = var.acr_id
   role_definition_name             = "AcrPull"
-  principal_id                     = azurerm_kubernetes_cluster.this.kubelet_identity[0].object_id
+  principal_id                     = azurerm_user_assigned_identity.kubelet.principal_id
   skip_service_principal_aad_check = true
 }
 

@@ -83,6 +83,9 @@ cost is that the applied plan is not byte-identical to the reviewed one.
   policies and eBPF dataplane without a separate CNI install.
 - *Local accounts disabled*: no static admin kubeconfig; access is Entra ID group-based.
 - *Workload identity + OIDC issuer*: the basis for secret-less access from pods to Azure.
+- *Kubelet identity created up front*: AcrPull is granted to a user-assigned identity that
+  exists before the cluster, so the grant does not depend on a computed cluster attribute and
+  survives a cluster re-creation.
 - *Autoscaler owns `node_count`*: `ignore_changes` stops Terraform from fighting the autoscaler.
 - *Upgrade channels* `patch` / `NodeImage`: security patches without manual work; minor
   versions remain a deliberate change.
