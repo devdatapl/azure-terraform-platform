@@ -4,6 +4,10 @@ Terraform for a production-style Azure platform: VNet, AKS, Container Registry,
 Key Vault and Log Analytics, deployed to `dev` and `prod` from one root module
 by a GitHub Actions pipeline that authenticates with **OIDC, not client secrets**.
 
+![Output of the checks in azure-terraform-platform](docs/images/demo.png)
+
+*Unsafe production settings are rejected before anything is created. From the CI log, shortened.*
+
 ## Architecture
 
 ```mermaid
@@ -72,7 +76,7 @@ tests run in CI without any cloud credentials.
 Only `apply` on `main` gets the *contributor* identity, and the federated credential is bound to
 the GitHub environment, so a pull request cannot obtain write access even if a workflow file is
 changed. The identities themselves are created in
-[`workload-identity-zero-secrets`](../workload-identity-zero-secrets).
+[`workload-identity-zero-secrets`](https://github.com/devdatapl/workload-identity-zero-secrets).
 
 **Re-plan on apply instead of reusing the PR plan.** A plan from the PR can be outdated by the
 time it is merged (other merges, manual drift). Applying a fresh plan from `main` is safer; the
@@ -120,6 +124,6 @@ terraform apply -var-file=env/dev.tfvars
 - No hub-and-spoke or Azure Firewall egress control; outbound goes through the AKS load balancer.
   A real enterprise landing zone would route egress through a central firewall.
 - A private prod cluster means in-cluster deployment needs a runner inside the VNet or Argo CD
-  pulling from Git (the approach used in [`gitops-kubernetes-platform`](../gitops-kubernetes-platform)).
+  pulling from Git (the approach used in [`gitops-kubernetes-platform`](https://github.com/devdatapl/gitops-kubernetes-platform)).
 - Platform-managed disk encryption keys; customer-managed keys would add a rotation process.
 - Policy as code for Azure (Azure Policy assignments via Terraform) is not included yet.
